@@ -30,6 +30,8 @@ SillyTavern → **Extensions** → **Install extension** → paste:
 https://github.com/adventists-ai/sophon-sillytavern
 ```
 
+> **New: Sophon-Realtime v2 works too (0.2.0).** v2 thinks while it talks: it starts answering about half a second after you stop while a second stream keeps reasoning, and it scores 97.3 on Big Bench Audio. Pick **v2** under *Your server runs* or as the API model. Your character card and the latest text messages carry over into the call. v2 has one built-in voice (chelsie) for now; cloned voices for v2 come with this week's update.
+
 ## Option 1: your own GPU (free, nothing leaves your machine)
 
 Run any Sophon-Realtime server (Tag, Flash or E2E; 32B or 4B). For role-play on one 24 GB card (RTX 4090 / 3090 class) we suggest the 4-bit 4B Tag build, which keeps laughs, sighs and stress:
@@ -45,20 +47,25 @@ GPU=0 PORT=8000 bash start.sh     # first start takes 15–20 min; serves http:/
 | 4B Tag W4 / 4B Flash | one 24 GB GPU |
 | 4B Tag | one 32 GB GPU |
 | 32B Tag / Flash / E2E | one 80 GB GPU |
+| **v2 29B** (4-bit) | one 32 GB GPU |
+| **v2 29B** | one 80 GB GPU |
 
 Details in the [deploy guide](https://github.com/adventists-ai/sophon-realtime). The 4B builds are good for companions and characters, but they know much less than 32B and can state wrong facts with confidence. The Mac (MLX) build uses a different protocol and is not supported yet.
 
-In the extension settings choose **My own server**, enter the address and click **Test connection**.
+For v2, follow the [v2 quick start](https://github.com/adventists-ai/sophon-realtime#quick-start) (`./serve.sh --gpu 0 --port 8000`).
+
+In the extension settings choose **My own server**, enter the address, set **Your server runs** to v1 or v2 and click **Test connection**.
 
 ## Option 2: Adventists API
 
 No GPU? New accounts get **3 hours of free voice chat**. Sign up with your email in the console ([global](https://api.adventists.ai/console) · [mainland China](https://api.adventists.cn/console)) and create an API key. In the settings choose **Adventists API**, pick the endpoint, paste the key, choose a model and click **Test connection**:
 
+- **v2** (new): thinks while it talks, the smartest.
 - **Tag**: most expressive (laughs, sighs, stress).
 - **Flash**: fastest.
 - **E2E**: end-to-end speech, natural emotion.
 
-All three are the 32B model. The key is stored in your own SillyTavern settings and sent from your browser straight to the Adventists endpoint (as a WebSocket subprotocol, because browsers cannot add headers to WebSockets), so use it only on a machine you trust. Trial accounts can make one call at a time, up to 10 minutes each.
+Tag, Flash and E2E are the 32B v1 model; v2 is 29B. The key is stored in your own SillyTavern settings and sent from your browser straight to the Adventists endpoint (as a WebSocket subprotocol, because browsers cannot add headers to WebSockets), so use it only on a machine you trust. Trial accounts can make one call at a time, up to 10 minutes each.
 
 ## Give a character its own voice
 

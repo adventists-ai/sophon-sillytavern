@@ -30,6 +30,9 @@ SillyTavern → **扩展** → **安装扩展** → 粘贴：
 https://github.com/adventists-ai/sophon-sillytavern
 ```
 
+
+> **新：Sophon-Realtime v2 也能用了（0.2.0）。** v2 边说边想：你说完约半秒就开口，同时另一条思考流在后台推理，Big Bench Audio 97.3。在「服务器上跑的版本」或 API 版本里选 **v2** 即可。角色卡和最近的文字聊天会带进通话。v2 目前只有内置音色 chelsie，克隆音色本周随开源包更新。
+
 ## 方式一：用自己的显卡（免费，数据不出本机）
 
 部署任意 Sophon-Realtime 服务器（Tag、Flash 或 E2E，32B 或 4B）。一张 24 GB 显卡（RTX 4090 / 3090 级别）玩角色扮演，推荐 4B Tag 的 4-bit 版，笑声、叹气、重读都保留：
@@ -45,15 +48,20 @@ GPU=0 PORT=8000 bash start.sh     # 第一次启动要 15–20 分钟；地址 h
 | 4B Tag W4 / 4B Flash | 一张 24 GB |
 | 4B Tag | 一张 32 GB |
 | 32B Tag / Flash / E2E | 一张 80 GB |
+| **v2 29B**（4-bit） | 一张 32 GB |
+| **v2 29B** | 一张 80 GB |
 
 详见[部署说明](https://github.com/adventists-ai/sophon-realtime)。4B 适合陪聊和角色扮演，但知道的比 32B 少很多，可能很肯定地说错事实。Mac（MLX）版接口协议不同，暂不支持。
 
-在插件设置里选「我自己部署的服务器」，填地址，点「测试连接」。
+v2 按 [v2 快速开始](https://github.com/adventists-ai/sophon-realtime/blob/main/README_CN.md) 部署（`./serve.sh --gpu 0 --port 8000`）。
+
+在插件设置里选「我自己部署的服务器」，填地址，「服务器上跑的版本」选 v1 或 v2，点「测试连接」。
 
 ## 方式二：Adventists API
 
 没有显卡？注册送 **3 小时免费对话**。到控制台用邮箱注册并创建 API key（[国内](https://api.adventists.cn/console) · [海外](https://api.adventists.ai/console)）。设置里选「Adventists API」，选接入点，填 key，选版本，点「测试连接」：
 
+- **v2**（新）：边说边想，最聪明。
 - **Tag**：表现力最好（笑、叹气、重读）。
 - **Flash**：最快。
 - **E2E**：端到端语音，情绪自然。

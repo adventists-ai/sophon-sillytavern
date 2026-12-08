@@ -1,6 +1,6 @@
 // Sophon Voice Call: a full-duplex voice call with the current character, for SillyTavern.
 // Talks to a Sophon-Realtime server over its OpenAI-Realtime-style WebSocket (/v1/realtime):
-// your own server (any Tag / Flash / E2E build, 32B or 4B) or the Adventists API.
+// your own server (v2 29B, or any v1 Tag / Flash / E2E build, 32B or 4B) or the Adventists API.
 // The model hears you directly, decides by itself when you have finished, and can be interrupted.
 
 const MODULE = 'sophon_call';
@@ -9,7 +9,7 @@ const API_HOSTS = { global: 'wss://api.adventists.ai', cn: 'wss://api.adventists
 const CONSOLE_URLS = { global: 'https://api.adventists.ai/console', cn: 'https://api.adventists.cn/console' };
 const REPO_URL = 'https://github.com/adventists-ai/sophon-realtime';
 const BUILTIN_VOICES = ['chelsie', 'vivian_zh', 'brand_zh', 'brand_en', 'ryan_en'];
-const MODELS = { 'sophon-realtime-tag': 'Tag', 'sophon-realtime-flash': 'Flash', 'sophon-realtime-e2e': 'E2E' };
+const MODELS = { 'sophon-realtime-v2': 'v2', 'sophon-realtime-tag': 'Tag', 'sophon-realtime-flash': 'Flash', 'sophon-realtime-e2e': 'E2E' };
 const IN_RATE = 16000;          // microphone audio sent to the server
 const CHUNK = 1600;             // 100 ms per append
 const RESTART_GAP_MS = 500;     // a pause this long inside one reply's stream, with the user talking, means the server started it again
@@ -22,6 +22,7 @@ const DEFAULTS = {
     apiKey: '',
     orgId: '',
     model: 'sophon-realtime-tag',
+    localVersion: 'v1',         // 'v1' | 'v2': which Sophon-Realtime your own server runs
     language: 'auto',           // 'auto' | 'zh' | 'en'
     voice: 'chelsie',
     voices: {},                 // character avatar -> voice
@@ -62,6 +63,16 @@ function currentCharacter() {
 function langOf(s) {
     if (s.language === 'zh' || s.language === 'en') return s.language;
     return ZH ? 'zh' : 'en';
+}
+
+// v2 thinks while it talks. Its gateway takes the persona from the instructions only (no history field, no sound tags),
+// and its voice model has one built-in voice for now.
+function isV2(s) {
+    return s.connection === 'api' ? s.model === 'sophon-realtime-v2' : s.localVersion === 'v2';
+}
+const V2_VOICES = ['chelsie'];
+function builtinVoices(s) {
+    return isV2(s) ? V2_VOICES : BUILTIN_VOICES;
 }
 
 function voiceFor(s, ch) {
@@ -122,9 +133,11 @@ function buildInstructions(s, lang) {
     // card text often holds sample replies full of *actions*; they are dropped so the voice does not read narration aloud
     const sub = (x) => plain(c.substituteParams ? c.substituteParams(x || '') : x || '').replace(/\*[^*\n]*\*/g, ' ').replace(/[ \t]{2,}/g, ' ');
     const char = c.name2, user = c.name1;
+    const v2 = isV2(s);
+    const tags = v2 ? '' : (lang === 'zh' ? '需要时可以用声音标签表现笑声、叹气和重读。' : ' When it fits, you may use sound tags for laughter, sighs and emphasis.');
     const head = lang === 'zh'
-        ? `你是${char}，正在和${user}打语音电话。你会直接听到对方的声音，你说的每个字都会被直接念出来。像打电话一样用自然的口语回应，一般一两句话；只写要说出口的话，不要写动作、神态、星号或括号里的旁白（例如 *她笑了笑*）、表情或格式符号；数字和符号写成口语的念法。需要时可以用声音标签表现笑声、叹气和重读。始终用${char}的身份、性格和说话方式来聊，不要跳出角色。`
-        : `You are ${char}, on a voice call with ${user}. You hear ${user}'s voice directly, and every word you write is spoken aloud. Answer the way people talk on the phone, usually in one or two natural spoken sentences. Write only the words to be spoken: no actions, stage directions, narration in asterisks or brackets (like *smiles*), quotation marks, emoji or formatting; write numbers and symbols the way they are read aloud. When it fits, you may use sound tags for laughter, sighs and emphasis. Always stay in character as ${char}, with ${char}'s personality and way of speaking.`;
+        ? `你是${char}，正在和${user}打语音电话。你会直接听到对方的声音，你说的每个字都会被直接念出来。像打电话一样用自然的口语回应，一般一两句话；只写要说出口的话，不要写动作、神态、星号或括号里的旁白（例如 *她笑了笑*）、表情或格式符号；数字和符号写成口语的念法。${tags}始终用${char}的身份、性格和说话方式来聊，不要跳出角色。`
+        : `You are ${char}, on a voice call with ${user}. You hear ${user}'s voice directly, and every word you write is spoken aloud. Answer the way people talk on the phone, usually in one or two natural spoken sentences. Write only the words to be spoken: no actions, stage directions, narration in asterisks or brackets (like *smiles*), quotation marks, emoji or formatting; write numbers and symbols the way they are read aloud.${tags} Always stay in character as ${char}, with ${char}'s personality and way of speaking.`;
     const L = lang === 'zh'
         ? { d: `${char}的设定`, p: '性格', sc: '场景', u: `${user}的设定`, sys: '补充说明' }
         : { d: `About ${char}`, p: 'Personality', sc: 'Scenario', u: `About ${user}`, sys: 'Additional notes' };
@@ -143,7 +156,15 @@ function buildInstructions(s, lang) {
     const tail = lang === 'zh'
         ? '你们之前在用文字聊天，最近的聊天记录在对话历史里；现在换成了语音通话，自然地接着聊。记住：只说台词，不要描述动作和神态。'
         : 'You were chatting in text before; the latest messages are in the conversation history. Now you are on a voice call: carry on naturally. Remember: say only your lines; never describe actions, looks or surroundings.';
-    return [head, ...body, tail].join('\n\n');
+    if (!v2) return [head, ...body, tail].join('\n\n');
+    // v2 has no history field: the latest text messages go into the instructions
+    const hist = buildHistory(s).map((m) => `${m.role === 'user' ? user : char}: ${m.text}`).join('\n');
+    const tail2 = lang === 'zh'
+        ? (hist ? `【之前的文字聊天（最新的在最后）】\n${hist}\n\n你们之前在用文字聊天，记录在上面；现在换成了语音通话，自然地接着聊。` : '现在你们在语音通话。')
+          + '记住：只说台词，不要描述动作和神态。'
+        : (hist ? `## Earlier text chat (latest last)\n${hist}\n\nYou were chatting in text before; the chat is above. Now you are on a voice call: carry on naturally.` : 'You are now on a voice call.')
+          + ' Remember: say only your lines; never describe actions, looks or surroundings.';
+    return [head, ...body, tail2].join('\n\n');
 }
 
 function buildHistory(s) {
@@ -266,7 +287,7 @@ class Call {
             turn_detection: { type: 'server_vad' },
             temperature: Number(this.s.temperature) || 0.8,
             max_tokens: 300,
-            extra_body: { auto_response: true, language: this.lang, history: buildHistory(this.s) },
+            extra_body: { auto_response: true, language: this.lang, history: isV2(this.s) ? [] : buildHistory(this.s) },
         };
         this.ws.send(JSON.stringify({ type: 'session.update', session }));
     }
@@ -682,8 +703,13 @@ function settingsHtml() {
       <div class="sc-local">
         <label for="sc_url">${T('服务器地址', 'Server address')}</label>
         <input id="sc_url" class="text_pole" type="text" placeholder="http://127.0.0.1:8000" value="${s.localUrl}">
-        <small>${T('任意 Sophon-Realtime 服务器（Tag / Flash / E2E，32B 或 4B）。4B 版一张 24 GB 显卡就能跑，部署见',
-            'Any Sophon-Realtime server (Tag / Flash / E2E, 32B or 4B). The 4B builds run on one 24 GB GPU; setup:')}
+        <label for="sc_ver">${T('服务器上跑的版本', 'Your server runs')}</label>
+        <select id="sc_ver" class="text_pole">
+          ${opt('v1', T('v1：Tag / Flash / E2E（32B 或 4B）', 'v1: Tag / Flash / E2E (32B or 4B)'), s.localVersion)}
+          ${opt('v2', T('v2：边说边想（29B）', 'v2: thinks while it talks (29B)'), s.localVersion)}
+        </select>
+        <small>${T('任意 Sophon-Realtime 服务器。v2 一张 80 GB 显卡（4-bit 版 32 GB，也有 Mac 版）；v1 的 4B 版一张 24 GB 显卡就能跑。部署见',
+            'Any Sophon-Realtime server. v2 runs on one 80 GB GPU (4-bit on 32 GB, Mac build too); the v1 4B builds run on one 24 GB GPU. Setup:')}
           <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a></small>
       </div>
 
@@ -700,6 +726,7 @@ function settingsHtml() {
             ' (sign up with your email). The key is kept in your own SillyTavern settings and sent only from your browser to Adventists.')}</small>
         <label for="sc_model">${T('版本', 'Model')}</label>
         <select id="sc_model" class="text_pole">
+          ${opt('sophon-realtime-v2', T('v2：边说边想，最聪明（新）', 'v2: thinks while it talks, smartest (new)'), s.model)}
           ${opt('sophon-realtime-tag', T('Tag：表现力最好（笑、叹气、重读）', 'Tag: most expressive (laughs, sighs, stress)'), s.model)}
           ${opt('sophon-realtime-flash', T('Flash：最快', 'Flash: fastest'), s.model)}
           ${opt('sophon-realtime-e2e', T('E2E：端到端语音，情绪自然', 'E2E: end-to-end speech, natural emotion'), s.model)}
@@ -712,6 +739,7 @@ function settingsHtml() {
         <input id="sc_voice" class="text_pole flex1" type="text" placeholder="${T('克隆音色 id 或自定义名', 'cloned voice id or custom name')}">
       </div>
       <small>${T('每个角色单独记住。内置音色任何服务器都能用。', 'Remembered per character. Built-in voices work on every server.')}</small>
+      <small class="sc-v2">${T('v2 目前只有内置音色 chelsie，克隆音色本周随开源包更新。', 'v2 has one built-in voice (chelsie) for now; cloned voices come with this week\'s update.')}</small>
       <small class="sc-local">${T('克隆声音：把同一个人 3–10 秒的干净录音（E2E 要 5–12 秒）放进服务器的 <code>model/voices/</code>（如 <code>alice.wav</code>），选「其他…」填 <code>alice</code>，下一通电话生效，录音不出本机。',
         'Clone a voice: put a 3–10 s clip of one speaker (5–12 s for E2E) into your server\'s <code>model/voices/</code> (e.g. <code>alice.wav</code>), then choose Other… and type <code>alice</code>. It takes effect on the next call, and the clip stays on your machine.')}
         <a href="${REPO_URL}/blob/main/tag/README.md#zero-shot-voice-cloning" target="_blank" rel="noopener">${T('详情', 'Details')}</a></small>
@@ -754,8 +782,10 @@ function refreshVoiceInputs() {
     const pick = document.getElementById('sc_voice_pick');
     const txt = document.getElementById('sc_voice');
     if (!pick || !txt) return;
-    pick.innerHTML = BUILTIN_VOICES.map((b) => `<option value="${b}">${b}</option>`).join('') + `<option value="__custom">${T('其他…', 'Other…')}</option>`;
-    if (BUILTIN_VOICES.includes(v)) {
+    const BV = builtinVoices(s);
+    $('.sophon-call-settings .sc-v2').toggle(isV2(s));
+    pick.innerHTML = BV.map((b) => `<option value="${b}">${b}</option>`).join('') + `<option value="__custom">${T('其他…', 'Other…')}</option>`;
+    if (BV.includes(v)) {
         pick.value = v;
         txt.value = '';
         txt.style.display = 'none';
@@ -823,11 +853,12 @@ async function testConnection() {
 function bindSettings() {
     const s = settings();
     const on = (id, ev, fn) => document.getElementById(id).addEventListener(ev, fn);
-    on('sc_conn', 'change', (e) => { s.connection = e.target.value; save(); showConnFields(); });
+    on('sc_conn', 'change', (e) => { s.connection = e.target.value; save(); showConnFields(); refreshVoiceInputs(); });
     on('sc_url', 'input', (e) => { s.localUrl = e.target.value; save(); });
     on('sc_region', 'change', (e) => { s.region = e.target.value; document.getElementById('sc_console').href = CONSOLE_URLS[s.region]; document.getElementById('sc_console_voices').href = CONSOLE_URLS[s.region]; save(); });
     on('sc_key', 'input', (e) => { s.apiKey = e.target.value.trim(); save(); });
-    on('sc_model', 'change', (e) => { s.model = e.target.value; save(); });
+    on('sc_model', 'change', (e) => { s.model = e.target.value; save(); refreshVoiceInputs(); });
+    on('sc_ver', 'change', (e) => { s.localVersion = e.target.value; save(); refreshVoiceInputs(); });
     on('sc_lang', 'change', (e) => { s.language = e.target.value; save(); });
     on('sc_hist', 'input', (e) => { s.historyMessages = Math.max(0, Math.min(50, Number(e.target.value) || 0)); save(); });
     on('sc_write', 'change', (e) => { s.writeToChat = e.target.checked; save(); });
