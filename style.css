@@ -117,6 +117,24 @@
     color: #fff;
 }
 
+.sophon-call .sc-btns .sc-ptt {
+    width: auto;
+    border-radius: 22px;
+    padding: 0 16px;
+    gap: 6px;
+    user-select: none;
+    touch-action: none;
+}
+
+.sophon-call .sc-btns .sc-ptt[hidden] {
+    display: none;
+}
+
+.sophon-call .sc-ptt.sc-on {
+    background: #4b8bf5 !important;
+    color: #fff;
+}
+
 .sophon-call .sc-mute.sc-on {
     background: #8a8a8a !important;
     color: #fff;

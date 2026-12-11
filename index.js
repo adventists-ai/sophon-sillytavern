@@ -4,7 +4,7 @@
 // The model hears you directly, decides by itself when you have finished, and can be interrupted.
 
 const MODULE = 'sophon_call';
-const VERSION = '0.1.1';
+const VERSION = '0.2.1';
 const API_HOSTS = { global: 'wss://api.adventists.ai', cn: 'wss://api.adventists.cn' };
 const CONSOLE_URLS = { global: 'https://api.adventists.ai/console', cn: 'https://api.adventists.cn/console' };
 const REPO_URL = 'https://github.com/adventists-ai/sophon-realtime';
@@ -31,7 +31,12 @@ const DEFAULTS = {
     writeToChat: true,
     transcribeUser: false,
     temperature: 0.8,
+    talkMode: 'auto',           // 'auto': the model decides when you have finished | 'ptt': it only hears you while you hold the button (or Space)
+    voiceProcessing: true,      // the browser's noise suppression + automatic gain; turn off if it eats your voice
 };
+const QUIET_RMS = 0.006;        // the microphone never got louder than this while you were supposed to be talking: warn
+// replies that only say the call is not working; kept out of the history, or the model starts repeating them
+const NOHEAR_RE = /can'?t hear you|could you (please )?speak up|didn'?t (quite )?(hear|catch) (you|that)|听不清|没听清|大声一点|再说一遍/i;
 
 // ------------------------------------------------------------------ i18n
 const ZH = /^zh/i.test(String(localStorage.getItem('language') || navigator.language || 'en'));
@@ -179,6 +184,7 @@ function buildHistory(s) {
         // roleplay text: *actions* and narration are dropped, only what was said is kept, so the voice model does not imitate the narration
         const text = clip(spoken(m.mes), 400);
         if (!text) continue;
+        if (!m.is_user && NOHEAR_RE.test(text) && text.length < 160) continue;
         total += text.length;
         if (total > 2400) break;
         out.unshift({ role: m.is_user ? 'user' : 'assistant', text });
@@ -223,6 +229,13 @@ class Call {
         this.sources = new Set();
         this.playT = 0;
         this.muted = false;
+        this.ptt = s.talkMode === 'ptt';
+        this.pttDown = false;
+        this.pttAt = 0;
+        this.pttPeak = 0;
+        this.peak = 0;                      // loudest 100 ms since the call opened (RMS)
+        this.heard = false;                 // the server has detected speech at least once
+        this.warned = false;
         this.ended = false;
         this.vad = false;                   // the server hears the user speaking
         this.vadAt = 0;
@@ -238,7 +251,7 @@ class Call {
         const url = realtimeUrl(this.s);
         const protos = subprotocols(this.s);
         this.stream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+            audio: { echoCancellation: true, noiseSuppression: this.s.voiceProcessing !== false, autoGainControl: this.s.voiceProcessing !== false, channelCount: 1 },
         });
         this.actx = new AudioContext();
         await this.actx.resume();
@@ -274,7 +287,7 @@ class Call {
             this.end(why);
         };
         if (this.s.transcribeUser) this.startRecognition();
-        this.timer = setInterval(() => ui.tick(this), 250);
+        this.timer = setInterval(() => { ui.tick(this); this.checkQuiet(); }, 250);
     }
 
     sendSession() {
@@ -296,14 +309,17 @@ class Call {
         if (this.ended) return;
         let s2 = 0;
         for (let i = 0; i < x.length; i++) s2 += x[i] * x[i];
-        ui.level(this.muted ? 0 : Math.sqrt(s2 / x.length));
+        const off = this.muted || (this.ptt && !this.pttDown);
+        const rms = Math.sqrt(s2 / x.length);
+        ui.level(off ? 0 : rms);
+        if (!off) { this.peak = Math.max(this.peak, rms); if (this.pttDown) this.pttPeak = Math.max(this.pttPeak, rms); }
         // linear resample to 16 kHz; keep streaming (silence when muted): the model needs the continuous stream to judge pauses
         const r = this.ratio;
         let pos = this.pos;
         while (pos < x.length) {
             const i = Math.floor(pos), f = pos - i;
             const a = i === 0 ? this.prev : x[i - 1], b = x[i];
-            this.acc[this.accN++] = this.muted ? 0 : a + (b - a) * f;
+            this.acc[this.accN++] = off ? 0 : a + (b - a) * f;
             if (this.accN === CHUNK) this.flush();
             pos += r;
         }
@@ -371,12 +387,13 @@ class Call {
             case 'session.updated':
                 if (!this.ready) {
                     this.ready = true;
-                    ui.status(T('通话中，直接说话', 'Connected: just talk'));
+                    ui.status(this.ptt ? T('通话中：按住按钮或空格键说话', 'Connected: hold the button or Space to talk') : T('通话中，直接说话', 'Connected: just talk'));
                 }
                 break;
             case 'input_audio_buffer.speech_started':
                 // the protocol's "stop playing" signal: the server has cut the reply where it thinks you heard it
                 this.vad = true;
+                this.heard = true;
                 this.vadAt = performance.now();
                 if (this.speaking()) this.barge('speech');
                 ui.state('hearing');
@@ -550,6 +567,30 @@ class Call {
         try { rec.start(); this.rec = rec; } catch (err) { console.warn('[sophon] recognition', err); }
     }
 
+    // push-to-talk: the microphone is open only while the button (or Space) is held; silence keeps streaming in between,
+    // so the model still sees the pause after you let go and answers then
+    pttPress(down) {
+        if (!this.ptt || this.ended || down === this.pttDown) return;
+        this.pttDown = down;
+        if (down) { this.pttAt = performance.now(); this.pttPeak = 0; ui.ptt(true); return; }
+        ui.ptt(false);
+        if (performance.now() - this.pttAt > 1500 && this.pttPeak < QUIET_RMS) this.warnQuiet();
+    }
+
+    // called every 250 ms: a microphone that stays near silent for the first 12 s of a hands-free call is almost always
+    // muted at the system level, the wrong device, or squashed by the browser's processing
+    checkQuiet() {
+        if (this.warned || this.ptt || !this.ready || this.heard || this.muted) return;
+        if (Date.now() - this.t0 > 12000 && this.peak < QUIET_RMS) this.warnQuiet();
+    }
+
+    warnQuiet() {
+        if (this.warned) return;
+        this.warned = true;
+        toastr.warning(T('麦克风的声音很小，模型可能听不到你。请检查系统里选的麦克风和输入音量，靠近一点说；也可以在设置里关掉「浏览器降噪」试试。',
+            "Your microphone is very quiet, so the model may not hear you. Check the input device and level in your system settings and speak closer; you can also try turning off the browser's noise suppression in the settings."), 'Sophon', { timeOut: 12000 });
+    }
+
     toggleMute() {
         this.muted = !this.muted;
         return this.muted;
@@ -625,11 +666,18 @@ const ui = {
             <div class="sc-sub"></div>
             <div class="sc-meter"><i></i></div>
             <div class="sc-btns">
+                <button class="sc-ptt menu_button" hidden title="${T('按住说话（也可按住空格键）', 'Hold to talk (or hold Space)')}"><i class="fa-solid fa-hand"></i> <span>${T('按住说话', 'Hold to talk')}</span></button>
                 <button class="sc-mute menu_button" title="${T('静音', 'Mute')}"><i class="fa-solid fa-microphone"></i></button>
                 <button class="sc-hang menu_button" title="${T('挂断', 'Hang up')}"><i class="fa-solid fa-phone-slash"></i></button>
             </div>`;
         document.body.appendChild(el);
         el.querySelector('.sc-hang').addEventListener('click', () => call && call.end(''));
+        const ptt = el.querySelector('.sc-ptt');
+        ptt.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ptt.setPointerCapture?.(ev.pointerId); call && call.pttPress(true); });
+        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) ptt.addEventListener(t, () => call && call.pttPress(false));
+        const typing = (ev) => /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target?.tagName || '') || ev.target?.isContentEditable;
+        document.addEventListener('keydown', (ev) => { if (ev.code === 'Space' && call && call.ptt && !typing(ev)) { ev.preventDefault(); if (!ev.repeat) call.pttPress(true); } });
+        document.addEventListener('keyup', (ev) => { if (ev.code === 'Space' && call && call.ptt && !typing(ev)) { ev.preventDefault(); call.pttPress(false); } });
         el.querySelector('.sc-mute').addEventListener('click', (ev) => {
             if (!call) return;
             const m = call.toggleMute();
@@ -649,6 +697,8 @@ const ui = {
         el.querySelector('.sc-timer').textContent = '0:00';
         el.querySelector('.sc-mute').classList.remove('sc-on');
         el.querySelector('.sc-mute i').className = 'fa-solid fa-microphone';
+        el.querySelector('.sc-ptt').hidden = !c.ptt;
+        el.querySelector('.sc-ptt').classList.remove('sc-on');
         el.dataset.state = 'connecting';
         el.hidden = false;
     },
@@ -664,6 +714,7 @@ const ui = {
         const t = dedupeRestart(r.text.replace(TAG_RE, '').trim());
         this.el.querySelector('.sc-sub').textContent = t;
     },
+    ptt(on) { if (this.el) this.el.querySelector('.sc-ptt').classList.toggle('sc-on', on); },
     level(v) { if (this.el) this.el.querySelector('.sc-meter i').style.width = Math.min(100, v * 600) + '%'; },
     tick(c) {
         if (!this.el) return;
@@ -754,6 +805,14 @@ function settingsHtml() {
         ${opt('zh', '中文', s.language)}
         ${opt('en', 'English', s.language)}
       </select>
+
+      <label for="sc_talk">${T('说话方式', 'How you talk')}</label>
+      <select id="sc_talk" class="text_pole">
+        ${opt('auto', T('直接说（模型自己判断你说完没有）', 'Just talk (the model decides when you have finished)'), s.talkMode)}
+        ${opt('ptt', T('按住说话（按钮或空格键，适合嘈杂环境或外放）', 'Hold to talk (button or Space; for noisy rooms or speakers)'), s.talkMode)}
+      </select>
+      <label class="checkbox_label"><input id="sc_vp" type="checkbox"${s.voiceProcessing !== false ? ' checked' : ''}>
+        <span>${T('浏览器降噪和自动增益（如果模型总说听不清，试试关掉）', "Browser noise suppression and auto gain (if the model keeps saying it can't hear you, try turning this off)")}</span></label>
 
       <label for="sc_hist">${T('带上最近几条聊天记录', 'Recent chat messages to include')}</label>
       <input id="sc_hist" class="text_pole" type="number" min="0" max="50" value="${s.historyMessages}">
@@ -860,6 +919,8 @@ function bindSettings() {
     on('sc_model', 'change', (e) => { s.model = e.target.value; save(); refreshVoiceInputs(); });
     on('sc_ver', 'change', (e) => { s.localVersion = e.target.value; save(); refreshVoiceInputs(); });
     on('sc_lang', 'change', (e) => { s.language = e.target.value; save(); });
+    on('sc_talk', 'change', (e) => { s.talkMode = e.target.value; save(); });
+    on('sc_vp', 'change', (e) => { s.voiceProcessing = e.target.checked; save(); });
     on('sc_hist', 'input', (e) => { s.historyMessages = Math.max(0, Math.min(50, Number(e.target.value) || 0)); save(); });
     on('sc_write', 'change', (e) => { s.writeToChat = e.target.checked; save(); });
     on('sc_stt', 'change', (e) => { s.transcribeUser = e.target.checked; save(); });

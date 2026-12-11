@@ -30,7 +30,9 @@ SillyTavern → **Extensions** → **Install extension** → paste:
 https://github.com/adventists-ai/sophon-sillytavern
 ```
 
-> **New: Sophon-Realtime v2 works too (0.2.0).** v2 thinks while it talks: it starts answering about half a second after you stop while a second stream keeps reasoning, and it scores 97.3 on Big Bench Audio. Pick **v2** under *Your server runs* or as the API model. Your character card and the latest text messages carry over into the call. v2 has one built-in voice (chelsie) for now; cloned voices for v2 come with this week's update.
+> **0.2.1:** *Hold to talk* mode, a warning when your microphone is too quiet, a switch for the browser's noise suppression, and "can't hear you" replies kept out of the history.
+>
+> **New: Sophon-Realtime v2 works too (0.2.0).** v2 thinks while it talks: it starts answering about half a second after you stop while a second stream keeps reasoning, and it scores 97.1 on Big Bench Audio. Pick **v2** under *Your server runs* or as the API model. Your character card and the latest text messages carry over into the call. v2 has one built-in voice (chelsie) for now; cloned voices for v2 come with this week's update.
 
 ## Option 1: your own GPU (free, nothing leaves your machine)
 
@@ -84,7 +86,9 @@ Open a one-on-one chat and click the phone button next to the message box (or th
 
 - **Voice** (remembered per character): built-in `chelsie`, `vivian_zh`, `brand_zh`, `brand_en`, `ryan_en`, or a custom name / cloned id as above.
 - **Language**: follows the interface by default; the model also answers in the language you speak.
-- **Recent chat messages to include** (default 10). Actions and narration in `*asterisks*` are left out, so the character speaks instead of narrating.
+- **How you talk**: *Just talk* (default; the model decides when you have finished) or *Hold to talk* (hold the button in the call window, or Space). Hold to talk suits noisy rooms, speakers instead of headphones, or a microphone the model keeps missing.
+- **Browser noise suppression and auto gain** (on by default). If the model keeps saying it can't hear you, try turning it off. The call window also warns you when your microphone is nearly silent.
+- **Recent chat messages to include** (default 10). Replies like "I can't hear you" are left out, so the model does not start repeating them. Actions and narration in `*asterisks*` are left out, so the character speaks instead of narrating.
 - **Write the character's lines to the chat** (on by default).
 - **Also write my side** (off by default): uses the browser's own speech recognition (Chrome / Edge), which runs on the browser vendor's service.
 
