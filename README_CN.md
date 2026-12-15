@@ -31,9 +31,11 @@ https://github.com/adventists-ai/sophon-sillytavern
 ```
 
 
+> **0.3.0：** v2 也能用克隆音色了。用 API 的 v2 模型时，填控制台里的 `voice_…` id；自己部署 v2 时，把 `clone_<名字>.wav` 放进服务器的 `voices/` 目录（见下文）。
+>
 > **0.2.1：** 新增「按住说话」模式；麦克风太小声会提醒；浏览器降噪可以关；「听不清」这类回复不再带进聊天记录。
 >
-> **新：Sophon-Realtime v2 也能用了（0.2.0）。** v2 边说边想：你说完约半秒就开口，同时另一条思考流在后台推理，Big Bench Audio 97.1。在「服务器上跑的版本」或 API 版本里选 **v2** 即可。角色卡和最近的文字聊天会带进通话。v2 目前只有内置音色 chelsie，克隆音色本周随开源包更新。
+> **新：Sophon-Realtime v2 也能用了（0.2.0）。** v2 边说边想：你说完约半秒就开口，同时另一条思考流在后台推理，Big Bench Audio 97.1。在「服务器上跑的版本」或 API 版本里选 **v2** 即可。角色卡和最近的文字聊天会带进通话。v2 内置音色是 chelsie，0.3.0 起也能用克隆音色。
 
 ## 方式一：用自己的显卡（免费，数据不出本机）
 
@@ -72,8 +74,9 @@ v2 按 [v2 快速开始](https://github.com/adventists-ai/sophon-realtime/blob/m
 
 ## 给角色换成专属声音
 
-- **自己部署**：把同一个人 3–10 秒的干净录音（E2E 要 5–12 秒）放进服务器的 voices 目录，例如 `model/voices/alice.wav`，角色音色填 `alice`。Tag 和 Flash 几秒内自动加载，不用重启；录音不出本机。
-- **API**：在控制台「音色」页录音或上传 3–15 秒（Tag、Flash、E2E 都支持克隆音色），复制 `voice_…` id 填进来。
+- **自己部署 v1（Tag、Flash、E2E）**：把同一个人 3–10 秒的干净录音（E2E 要 5–12 秒）放进服务器的 voices 目录，例如 `model/voices/alice.wav`，角色音色填 `alice`。Tag 和 Flash 几秒内自动加载，不用重启；录音不出本机。
+- **自己部署 v2**：把同一个人 3–10 秒的干净录音放进 `serve.sh` 旁边的 `voices/` 目录（或 `--voices` 指定的目录），文件名是 `clone_` 加 6–40 个小写字母或数字，例如 `voices/clone_alice01.wav`，角色音色填 `clone_alice01`。下一通电话生效，录音不出本机。
+- **API**：在控制台「音色」页录音或上传 3–15 秒（Tag、Flash、E2E、v2 都支持克隆音色），复制 `voice_…` id 填进来。
 - **只克隆你本人或已获授权的声音。**
 
 ## 使用

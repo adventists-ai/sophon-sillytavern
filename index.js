@@ -4,7 +4,7 @@
 // The model hears you directly, decides by itself when you have finished, and can be interrupted.
 
 const MODULE = 'sophon_call';
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 const API_HOSTS = { global: 'wss://api.adventists.ai', cn: 'wss://api.adventists.cn' };
 const CONSOLE_URLS = { global: 'https://api.adventists.ai/console', cn: 'https://api.adventists.cn/console' };
 const REPO_URL = 'https://github.com/adventists-ai/sophon-realtime';
@@ -71,11 +71,13 @@ function langOf(s) {
 }
 
 // v2 thinks while it talks. Its gateway takes the persona from the instructions only (no history field, no sound tags),
-// and its voice model has one built-in voice for now.
+// Its voice model has one built-in voice (chelsie) and takes cloned voices (0.3.0).
 function isV2(s) {
     return s.connection === 'api' ? s.model === 'sophon-realtime-v2' : s.localVersion === 'v2';
 }
 const V2_VOICES = ['chelsie'];
+// names a v2 server accepts for a cloned voice: clone_<6-40 lowercase letters/digits> (file in its voices/ folder), or v_<name>
+const V2_CLONE_RE = /^(clone_[a-z0-9]{6,40}|v_[a-z0-9_]{2,60})$/;
 function builtinVoices(s) {
     return isV2(s) ? V2_VOICES : BUILTIN_VOICES;
 }
@@ -291,6 +293,11 @@ class Call {
     }
 
     sendSession() {
+        // a v2 server silently uses chelsie for a voice name it does not take, so say so before the call starts
+        if (isV2(this.s) && this.s.connection !== 'api' && !V2_VOICES.includes(this.voice) && !V2_CLONE_RE.test(this.voice)) {
+            toastr.warning(T(`v2 的克隆音色要叫 clone_ 加 6–40 个小写字母或数字（如 clone_alice01），「${this.voice}」用不了，这通电话先用 chelsie。`,
+                `On v2 a cloned voice is named clone_ plus 6–40 lowercase letters or digits (e.g. clone_alice01); "${this.voice}" won't work, so this call uses chelsie.`), 'Sophon', { timeOut: 12000 });
+        }
         const session = {
             modalities: ['audio', 'text'],
             voice: this.voice,
@@ -438,6 +445,7 @@ class Call {
             case 'error': {
                 const err = e.error || {};
                 const code = err.code || '';
+                if (code === 'unknown_event') { console.warn('[sophon]', err.message || code); break; }   // a server-side event the engine does not know (e.g. a keep-alive): nothing the user can act on
                 const fatal = ['idle_timeout', 'session_time_limit', 'insufficient_quota', 'invalid_api_key', 'model_not_allowed'].includes(code);
                 const msg = {
                     idle_timeout: T('太久没人说话，通话已结束', 'Nobody spoke for a while; the call ended'),
@@ -790,13 +798,14 @@ function settingsHtml() {
         <input id="sc_voice" class="text_pole flex1" type="text" placeholder="${T('克隆音色 id 或自定义名', 'cloned voice id or custom name')}">
       </div>
       <small>${T('每个角色单独记住。内置音色任何服务器都能用。', 'Remembered per character. Built-in voices work on every server.')}</small>
-      <small class="sc-v2">${T('v2 目前只有内置音色 chelsie，克隆音色本周随开源包更新。', 'v2 has one built-in voice (chelsie) for now; cloned voices come with this week\'s update.')}</small>
-      <small class="sc-local">${T('克隆声音：把同一个人 3–10 秒的干净录音（E2E 要 5–12 秒）放进服务器的 <code>model/voices/</code>（如 <code>alice.wav</code>），选「其他…」填 <code>alice</code>，下一通电话生效，录音不出本机。',
+      <small class="sc-v2">${T('v2 克隆声音：把同一个人 3–10 秒的干净录音放进 v2 服务器的 <code>voices/</code> 目录（<code>serve.sh</code> 旁边，或 <code>--voices</code> 指定），文件名 <code>clone_</code> 加 6–40 个小写字母或数字，如 <code>clone_alice01.wav</code>；选「其他…」填 <code>clone_alice01</code>，下一通电话生效，录音不出本机。',
+        'Clone a voice on v2: put a 3–10 s clip of one speaker into the v2 server\'s <code>voices/</code> folder (next to <code>serve.sh</code>, or set <code>--voices</code>), named <code>clone_</code> plus 6–40 lowercase letters or digits, e.g. <code>clone_alice01.wav</code>; then choose Other… and type <code>clone_alice01</code>. It takes effect on the next call, and the clip stays on your machine.')}</small>
+      <small class="sc-local sc-v1hint">${T('克隆声音：把同一个人 3–10 秒的干净录音（E2E 要 5–12 秒）放进服务器的 <code>model/voices/</code>（如 <code>alice.wav</code>），选「其他…」填 <code>alice</code>，下一通电话生效，录音不出本机。',
         'Clone a voice: put a 3–10 s clip of one speaker (5–12 s for E2E) into your server\'s <code>model/voices/</code> (e.g. <code>alice.wav</code>), then choose Other… and type <code>alice</code>. It takes effect on the next call, and the clip stays on your machine.')}
         <a href="${REPO_URL}/blob/main/tag/README.md#zero-shot-voice-cloning" target="_blank" rel="noopener">${T('详情', 'Details')}</a></small>
       <small class="sc-api">${T('克隆声音：在', 'Clone a voice: record or upload 3–15 s in the')}
-        <a id="sc_console_voices" href="${CONSOLE_URLS[s.region] || CONSOLE_URLS.global}" target="_blank" rel="noopener">${T('控制台', 'console')}</a>${T('的「音色」页录音或上传 3–15 秒，把 <code>voice_…</code> id 粘贴到「其他…」里（Tag、Flash、E2E 都能用）。',
-        "'s Voices tab, then paste its <code>voice_…</code> id under Other… (works with Tag, Flash and E2E).")}</small>
+        <a id="sc_console_voices" href="${CONSOLE_URLS[s.region] || CONSOLE_URLS.global}" target="_blank" rel="noopener">${T('控制台', 'console')}</a>${T('的「音色」页录音或上传 3–15 秒，把 <code>voice_…</code> id 粘贴到「其他…」里（Tag、Flash、E2E、v2 都能用）。',
+        "'s Voices tab, then paste its <code>voice_…</code> id under Other… (works with Tag, Flash, E2E and v2).")}</small>
       <small>${T('只克隆你本人或已获授权的声音。', 'Only clone your own voice, or a voice you have permission to use.')}</small>
 
       <label for="sc_lang">${T('语言', 'Language')}</label>
@@ -842,7 +851,7 @@ function refreshVoiceInputs() {
     const txt = document.getElementById('sc_voice');
     if (!pick || !txt) return;
     const BV = builtinVoices(s);
-    $('.sophon-call-settings .sc-v2').toggle(isV2(s));
+    voiceHints(s);
     pick.innerHTML = BV.map((b) => `<option value="${b}">${b}</option>`).join('') + `<option value="__custom">${T('其他…', 'Other…')}</option>`;
     if (BV.includes(v)) {
         pick.value = v;
@@ -870,6 +879,14 @@ function showConnFields() {
     const s = settings();
     $('.sophon-call-settings .sc-local').toggle(s.connection === 'local');
     $('.sophon-call-settings .sc-api').toggle(s.connection === 'api');
+    voiceHints(s);
+}
+
+// self-hosted cloning works differently on v1 and v2 servers: show the hint that fits
+function voiceHints(s) {
+    const local = s.connection !== 'api';
+    $('.sophon-call-settings .sc-v2').toggle(local && isV2(s));
+    $('.sophon-call-settings .sc-v1hint').toggle(local && !isV2(s));
 }
 
 async function testConnection() {

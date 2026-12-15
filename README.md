@@ -30,9 +30,11 @@ SillyTavern → **Extensions** → **Install extension** → paste:
 https://github.com/adventists-ai/sophon-sillytavern
 ```
 
+> **0.3.0:** cloned voices on v2. Paste a `voice_…` id from the console with the v2 API model, or put `clone_<name>.wav` in your v2 server's `voices/` folder (details below).
+>
 > **0.2.1:** *Hold to talk* mode, a warning when your microphone is too quiet, a switch for the browser's noise suppression, and "can't hear you" replies kept out of the history.
 >
-> **New: Sophon-Realtime v2 works too (0.2.0).** v2 thinks while it talks: it starts answering about half a second after you stop while a second stream keeps reasoning, and it scores 97.1 on Big Bench Audio. Pick **v2** under *Your server runs* or as the API model. Your character card and the latest text messages carry over into the call. v2 has one built-in voice (chelsie) for now; cloned voices for v2 come with this week's update.
+> **New: Sophon-Realtime v2 works too (0.2.0).** v2 thinks while it talks: it starts answering about half a second after you stop while a second stream keeps reasoning, and it scores 97.1 on Big Bench Audio. Pick **v2** under *Your server runs* or as the API model. Your character card and the latest text messages carry over into the call. v2 has one built-in voice (chelsie) and, since 0.3.0, takes cloned voices.
 
 ## Option 1: your own GPU (free, nothing leaves your machine)
 
@@ -71,8 +73,9 @@ Tag, Flash and E2E are the 32B v1 model; v2 is 29B. The key is stored in your ow
 
 ## Give a character its own voice
 
-- **Your own server**: put 3–10 s of clean speech from one speaker into the server's voices folder (5–12 s for E2E), e.g. `model/voices/alice.wav`, then type `alice` as the character's voice. Tag and Flash pick it up within seconds, no restart; the clip never leaves your machine.
-- **API**: record or upload 3–15 s on the console's **Voices** page (Tag, Flash and E2E all take cloned voices), then paste the `voice_…` id.
+- **Your own server (v1: Tag, Flash, E2E)**: put 3–10 s of clean speech from one speaker into the server's voices folder (5–12 s for E2E), e.g. `model/voices/alice.wav`, then type `alice` as the character's voice. Tag and Flash pick it up within seconds, no restart; the clip never leaves your machine.
+- **Your own v2 server**: put 3–10 s of clean speech from one speaker into the `voices/` folder next to `serve.sh` (or the folder given with `--voices`), named `clone_` plus 6–40 lowercase letters or digits, e.g. `voices/clone_alice01.wav`, then type `clone_alice01` as the character's voice. It takes effect on the next call; the clip never leaves your machine.
+- **API**: record or upload 3–15 s on the console's **Voices** page (Tag, Flash, E2E and v2 all take cloned voices), then paste the `voice_…` id.
 - **Only clone your own voice, or a voice you have permission to use.**
 
 ## Use
